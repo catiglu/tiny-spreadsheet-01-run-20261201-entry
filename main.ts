@@ -217,10 +217,12 @@ const EPOCH = daysFromCivil(1899, 12, 30);
 
 type value = number | string | boolean | { e: string } | null;
 
+/** parseFormula is pure, so its results are shared by every workbook of the run. */
+const asts = new Map<string, Node>();
+
 /** A sheet over parseWorkbook's cells. valueOf(ref) is a cell's value. */
 function makeSheet(cells: Cell[]) {
   const at = new Map<number, { cell: Cell; formula: boolean; ast: Node | null; value?: value }>();
-  const asts = new Map<string, Node>();
   for (const cell of cells) {
     if (cell.c < 1 || cell.c > COLS || cell.r < 1 || cell.r > ROWS)
       throw new Error('a cell off the grid: ' + cell.ref);
@@ -668,10 +670,15 @@ const OUT = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 function main(): void {
   const ids = existsSync(IN) ? readdirSync(IN).filter((d) => existsSync(join(IN, d, 'workbook.txt'))) : [];
   for (const id of ids) {
-    const text = readFileSync(join(IN, id, 'workbook.txt'), 'utf-8');
-    const rows = evaluateWorkbook(text);
-    mkdirSync(join(OUT, id), { recursive: true });
-    writeFileSync(join(OUT, id, 'values.txt'), rows.map(([ref, v]) => ref + '\t' + v + '\n').join(''));
+    // One bad workbook must not abort the run: the other instances can still be graded.
+    try {
+      const text = readFileSync(join(IN, id, 'workbook.txt'), 'utf-8');
+      const rows = evaluateWorkbook(text);
+      mkdirSync(join(OUT, id), { recursive: true });
+      writeFileSync(join(OUT, id, 'values.txt'), rows.map(([ref, v]) => ref + '\t' + v + '\n').join(''));
+    } catch (e) {
+      console.error(`tiny-spreadsheet: skipping ${id}: ${(e as Error).message}`);
+    }
   }
 }
 
